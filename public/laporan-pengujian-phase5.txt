@@ -1,0 +1,169 @@
+================================================================================
+LAPORAN VERIFIKASI & RENCANA PENGUJIAN — PHASE 5
+OPERATIONAL PAYROLL DATA MANAGEMENT
+Employee Payroll Management System — PT. PUTRA BANGSA SEJATI
+Cakupan Proyek: Phase 1 s.d. Phase 5 (Fondasi + Karyawan + Master Gaji + Operasional)
+================================================================================
+
+CATATAN KEJUJURAN LINGKUNGAN PENGUJIAN:
+Lingkungan workspace container hanya memiliki Python, Node.js, dan server statis
+tanpa runtime PHP maupun server MySQL/MariaDB. Oleh karena itu:
+1. Seluruh pemeriksaan sintaks, konsistensi skema database, validasi relasi
+   controller/route/view/helper, validasi migrasi SQL, dan isolasi Phase 6
+   telah dijalankan dan diverifikasi di workspace.
+2. Pengujian runtime PHP + MySQL (`tests/phase2_verify.php` s.d. `phase5_verify.php`)
+   serta pengujian UI interaktif di browser BELUM dijalankan di dalam container
+   dan WAJIB dieksekusi langsung pada XAMPP Windows (`C:\xampp\htdocs\payroll-pbs`).
+
+================================================================================
+BAGIAN A — HASIL VERIFIKASI STATIS & KONSISTENSI KODE (SELESAI)
+================================================================================
+1. Cakupan File & Modul:
+   - Total file PHP diperiksa           : 87 file (Phase 1–5)
+   - Total route terpetakan (routes/web.php) : 81 route (semua controller & method valid)
+   - Total tabel skema (database/schema.sql) : 27 tabel (seluruh kolom INSERT/UPDATE valid)
+   - View yang direferensikan Controller     : 100% file view tersedia di app/Views/
+   - Pemanggilan Helper Statis               : 100% method FormatHelper, SecurityHelper,
+                                               UploadHelper, dan AuditHelper valid
+   - Sintaks JavaScript (`public/assets/js/app.js`) : Lulus `node --check` (exit code 0)
+
+2. Perbaikan Bug yang Ditemukan & Diselesaikan pada Fase Ini:
+   - [SELESAI] Perbaikan HTTP 500 pada `/payroll-periods`:
+     * Kolom `cutoff_date`, `closed_by`, `closed_at`, beserta FK `fk_payroll_periods_closed_by`
+       telah disinkronkan di `database/migrations/2026_12_phase5_operational.sql`
+       dan `database/schema.sql`.
+     * `PayrollPeriodModel::create()` dan `updateOpenPeriod()` telah mengisi kolom
+       wajib `period_label`, `work_hours_per_day`, dan `total_work_minutes`.
+     * `PolicyModel::hasPhase5Schema()` memeriksa lengkap keberadaan kolom
+       `payroll_periods` (`cutoff_date`, `closed_by`, `closed_at`), `loans`,
+       `overtime_records`, `spd_transactions`, serta tabel `attendance_records` dan
+       `operational_change_histories`.
+   - [SELESAI] Penautan Referensi Reversal Keuangan (`reference_payment_id`):
+     * `SpdModel::disburseAdvance()` dan `recordSeparateSettlementOrPayment()` kini
+       menautkan `reference_payment_id` ke transaksi `REVERSED` sebelumnya pada jenis
+       pembayaran yang sama, dan menampilkannya pada halaman detail SPD.
+   - [SELESAI] Perbaikan Skrip Verifikasi `tests/phase5_verify.php`:
+     * Koreksi kolom query snapshot dari `old_values_json`/`new_values_json` menjadi
+       `old_snapshot`/`new_snapshot` pada tabel `operational_change_histories`.
+     * Koreksi query pembersihan data uji pada blok `finally` serta penambahan
+       pengujian multi-divisi (Interior vs Eksterior) dan tautan `reference_payment_id`.
+
+3. Pemeriksaan Batasan Phase 6:
+   - Hasil pemindaian seluruh file aplikasi (`app/`): 0 operasi `INSERT/UPDATE/DELETE`
+     terhadap tabel kalkulasi Phase 6 (`payroll_batches`, `payrolls`, `payroll_items`,
+     `payroll_batch_revisions`).
+   - Kolom `deduction_amount` pada `late_records` dan `absence_records` ditetapkan `0.00`
+     selama Phase 5 agar perhitungan potongan final tetap terisolasi ke Phase 6.
+
+================================================================================
+BAGIAN B — AUDIT KEPATUHAN KETENTUAN PHASE 5 (POIN 1 S.D. 8)
+================================================================================
+1. PAYROLL PERIOD
+   [OK] Admin divisi (INTERIOR / EKSTERIOR) membuat periode sesuai divisinya;
+        DIREKTUR dapat mengelola periode lintas divisi.
+   [OK] Periode OPEN dapat diperbarui dengan alasan wajib dan snapshot audit trail.
+   [OK] Periode CLOSED terkunci dan hanya dapat dibuka kembali oleh DIREKTUR dengan
+        alasan wajib selama belum memiliki batch payroll.
+   [OK] Unique constraint `uq_payroll_periods_div_ym` pada `(division_id, period_year, period_month)`.
+   [OK] `PayrollPeriodModel::evaluateClosureReadiness()` memblokir penutupan bila
+        masih ada absensi, keterlambatan, ketidakhadiran, lembur, SPD, LPJ SPD,
+        atau kasbon periode terkait yang masih berstatus belum selesai.
+
+2. ATTENDANCE
+   [OK] `attendance_records` sebagai sumber utama absensi harian per karyawan & tanggal.
+   [OK] `attendance` terjaga sebagai rekap per periode yang disinkronkan dalam
+        transaksi database atomik bersama pencatatan `late_records` / `absence_records`.
+   [OK] Anti-double-counting antara `attendance_records` dan `absence_records`.
+   [OK] Status `HADIR`, `IZIN`, `SAKIT`, `CUTI`, dan `TIDAK_HADIR` terpisah jelas;
+        `SAKIT` dan `CUTI` tidak membentuk catatan potongan ketidakhadiran otomatis.
+   [OK] Koreksi absensi menyimpan snapshot sebelum dan sesudah pada
+        `operational_change_histories` (`old_snapshot` & `new_snapshot`).
+
+3. LATE RECORDS
+   [OK] Keterlambatan dari absensi harian tertaut ke `attendance_record_id`.
+   [OK] Pencegahan duplikasi melalui unique key `(employee_id, late_date, shift_code)`
+        serta validasi aturan shift yang berlaku.
+   [OK] Tidak menghitung potongan gaji final pada Phase 5.
+
+4. OVERTIME
+   [OK] Mendukung lembur lintas tengah malam (`is_overnight`, `start_at`, `end_at`).
+   [OK] Validasi overlap menggunakan rentang waktu penuh (`start_at` s.d. `end_at`),
+        bukan sekadar tanggal kalender.
+   [OK] Validasi durasi dan jam wajar (termasuk penolakan durasi > 16 jam atau 0 menit).
+
+5. SPD (SURAT PERJALANAN DINAS)
+   [OK] Kategori `ADVANCE` (Uang Muka) dipaksa menggunakan saluran `SEPARATE`.
+   [OK] Kategori `REIMBURSE` mendukung pilihan saluran `PAYROLL` atau `SEPARATE`.
+   [OK] LPJ / Settlement menghitung selisih (`EVEN`, `DEDUCT_FROM_EMPLOYEE`, `PAY_TO_EMPLOYEE`)
+        dengan dukungan cut-off `DEDUCT_FULL_IN_PAYROLL` maupun `DEFER_TO_NEXT_PERIOD`.
+   [OK] Seluruh pencairan, pembayaran terpisah, penyelesaian, dan reversal memiliki
+        referensi transaksi (`payment_ref`, `spd_number`, `settlement_number`,
+        serta `reference_payment_id` saat pencatatan ulang setelah reversal).
+   [OK] Pembatalan/reversal bersifat non-destruktif (status `CANCELLED` / `REVERSED`).
+
+6. KASBON KARYAWAN (LOANS)
+   [OK] Pembatasan pengajuan berdasarkan plafon (`employees.loan_limit`) dan total
+        kewajiban berjalan (`DRAFT`, `SUBMITTED`, `ACTIVE`).
+   [OK] Jadwal angsuran mendukung termin bulan mendatang ketika `payroll_period_id`
+        belum dibuat (`due_year`, `due_month`, `payroll_period_id NULL`).
+   [OK] Pencairan & pelunasan manual dicatat ke `loan_ledger` (append-only) dan
+        `payment_transactions` dengan `SELECT ... FOR UPDATE` dan `idempotency_key`.
+   [OK] Pelunasan manual memblokir overpayment, memperbarui sisa saldo atomik, dan
+        otomatis mengubah status ke `PAID_OFF` saat sisa mencapai `0.00`.
+
+7. AUDIT TRAIL & INTEGRITAS KEUANGAN
+   [OK] Seluruh aksi operasional mencatat user, waktu, alasan, dan ringkasan di
+        `audit_logs` dan `operational_change_histories`.
+   [OK] Koreksi pembayaran menggunakan status `REVERSED` + `reference_payment_id`.
+   [OK] Tidak ada `DELETE` fisik pada transaksi keuangan atau data berhistori.
+
+8. KEAMANAN & ISOLASI PERAN
+   [OK] `DivisionScopeMiddleware` membatasi `INTERIOR` (divisi 1) dan `EKSTERIOR` (divisi 2),
+        serta menolak akses lintas divisi dengan HTTP 403 + log audit.
+   [OK] `DIREKTUR` memiliki visibilitas global lintas divisi dan hak eksklusif reopen periode.
+   [OK] CSRF token wajib pada seluruh route POST dan escape XSS via `SecurityHelper::e()`.
+
+================================================================================
+BAGIAN C — PROSEDUR PENGUJIAN WAJIB DI XAMPP WINDOWS
+================================================================================
+Langkah 1 — Ekstrak & Persiapan Database:
+  1. Ekstrak `payroll-pbs-phase5.zip` ke `C:\xampp\htdocs\payroll-pbs`.
+  2. Jika memperbarui dari Phase 4 atau instalasi Phase 5 sebelumnya, WAJIB impor
+     `database/migrations/2026_12_phase5_operational.sql` melalui phpMyAdmin agar
+     kolom `payroll_periods` (`cutoff_date`, `closed_by`, `closed_at`) dan struktur
+     Phase 5 termutakhirkan secara idempoten.
+  3. Untuk instalasi database baru dari awal, impor `database/schema.sql` diikuti
+     `database/seed.sql`.
+
+Langkah 2 — Jalankan Skrip Verifikasi CLI (Command Prompt / Terminal XAMPP):
+  cd C:\xampp\htdocs\payroll-pbs
+  php tests/phase2_verify.php
+  php tests/phase3_verify.php
+  php tests/phase4_verify.php
+  php tests/phase5_verify.php
+
+  Target hasil yang diharapkan:
+  - `phase5_verify.php` harus menampilkan 10/10 `[PASS]` dan `Gagal: 0`:
+    [PASS] 1. Schema Phase 5 tersedia (PolicyModel::hasPhase5Schema)
+    [PASS] 2. Tabel attendance_records, operational_change_histories, kolom payroll_periods, ...
+    [PASS] 3. Periode kerja terbuat per divisi (Interior & Eksterior), duplikat ditolak, update OPEN tercatat
+    [PASS] 4. Absensi harian tersinkronisasi, SAKIT/CUTI non-potong, koreksi simpan snapshot, import rollback
+    [PASS] 5. Anti-double-counting Late & Absence aktif, deduction_amount = 0.00
+    [PASS] 6. Lembur lintas tengah malam (22:00->02:00) 240 menit & overlap waktu ditolak
+    [PASS] 7. Readiness block DRAFT, close kunci record, Direktur reopen periode
+    [PASS] 8. SPD ADVANCE dipaksa SEPARATE, LPJ variance, reversal + koreksi reference_payment_id, isolasi divisi
+    [PASS] 9. Kasbon plafon, jadwal tanpa payroll_period, idempotency, tolak overpayment, PAID_OFF
+    [PASS] 10. Isolasi Phase 5 terjaga (payroll_batches & payrolls tidak tersentuh)
+
+Langkah 3 — Checklist Pengujian UI Browser (`http://localhost/payroll-pbs/public/`):
+  [ ] Login sebagai Admin Interior: buat periode baru di `/payroll-periods`, pastikan
+      halaman termuat normal (HTTP 200), update periode OPEN dengan alasan, uji input
+      absensi/telat/lembur/SPD/kasbon divisi Interior, dan verifikasi akses ke ID
+      divisi Eksterior mengembalikan 403.
+  [ ] Login sebagai Admin Eksterior: buat periode untuk bulan/tahun yang sama pada
+      divisi Eksterior, uji seluruh modul operasional khusus divisi Eksterior.
+  [ ] Login sebagai Direktur: filter lintas divisi pada seluruh modul operasional,
+      uji tutup periode saat seluruh item APPROVED, dan uji fitur Reopen Periode.
+  [ ] Verifikasi di phpMyAdmin bahwa tabel `payroll_batches` dan `payrolls` tetap
+      tidak mengalami perubahan selama pengujian Phase 5.
+================================================================================

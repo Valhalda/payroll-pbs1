@@ -1,0 +1,15 @@
+# Blokir seluruh akses HTTP langsung dan eksekusi script di folder upload
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
+
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+
+Options -ExecCGI -Indexes
+RemoveHandler .php .phtml .php3 .php4 .php5 .phar .pl .py .jsp .asp .sh .cgi

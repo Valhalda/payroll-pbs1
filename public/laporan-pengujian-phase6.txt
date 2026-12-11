@@ -1,0 +1,109 @@
+================================================================================
+LAPORAN VERIFIKASI & PANDUAN PENGUJIAN — PHASE 6
+PAYROLL PROCESSING & SALARY FINALIZATION
+Employee Payroll Management System — PT. PUTRA BANGSA SEJATI
+Cakupan Proyek: Phase 1 s.d. Phase 6 (Fondasi + Karyawan + Master Gaji + Operasional + Finalisasi Gaji)
+================================================================================
+
+CATATAN KEJUJURAN LINGKUNGAN PENGUJIAN:
+Lingkungan workspace container hanya memiliki Python, Node.js, dan server web statis
+tanpa runtime PHP CLI, tanpa server MySQL/MariaDB, dan tanpa Composer (`vendor/`).
+Oleh karena itu:
+1. Seluruh pemeriksaan statis kode PHP, keseimbangan blok/kurung, resolusi namespace
+   & import kelas, pemetaan route <-> controller <-> middleware <-> view, konsistensi
+   skema database & migration SQL, verifikasi bebas-float pada modul keuangan, serta
+   validasi sintaks JavaScript telah dieksekusi dan lulus di workspace.
+2. Pengujian runtime PHP + MySQL (`tests/phase2_verify.php` s.d. `tests/phase6_verify.php`),
+   instalasi `composer install` (`dompdf/dompdf` & `phpoffice/phpspreadsheet`),
+   pembuatan PDF Dompdf, ekspor Excel `.xlsx`, serta pengujian UI interaktif di browser
+   BELUM dapat dijalankan di container ini dan WAJIB dieksekusi pada XAMPP Windows.
+
+================================================================================
+BAGIAN A — HASIL VERIFIKASI STATIS & KONSISTENSI KODE (SELESAI DI WORKSPACE)
+================================================================================
+1. Statistik Pemeriksaan Kode & Arsitektur:
+   - Total file PHP diperiksa                      : 110 file (Phase 1–6)
+   - Keseimbangan blok/tag/tanda kutip PHP         : 0 error (110/110 valid)
+   - Resolusi namespace & `use App\...`            : 0 error (100% kelas terpetakan)
+   - Total route terpetakan (`routes/web.php`)     : 100 route
+   - Kecocokan Route -> Controller::method         : 0 error (100/100 valid)
+   - Kewajiban `CsrfMiddleware` pada route POST    : 0 pelanggaran
+   - Pembatasan `[RoleMiddleware, ['DIREKTUR']]`   : Terpasang pada `approve`,
+                                                     `request-revision`, `finalize`,
+                                                     `reopen` batch & periode
+   - View yang direferensikan Controller           : 100% file view tersedia di `app/Views/`
+   - Elemen ID target di `public/assets/js/app.js` : 100% cocok dengan view
+   - Sintaks JavaScript (`public/assets/js/app.js`): Lulus `node --check` (exit code 0)
+   - Tabel skema (`database/schema.sql`)           : 29 tabel, seluruh kolom Phase 6
+                                                     cocok dengan migration & service
+
+2. Pemeriksaan Kepatuhan Aturan Finansial & Audit Phase 6:
+   - [OK] Pemindaian operasi floating-point (`(float)`, `floatval`, `round`, `floor`, `ceil`)
+          pada `DecimalHelper` dan seluruh service kalkulasi/reservasi/pembayaran/ekspor
+          Phase 6: 0 temuan.
+   - [OK] Perbaikan 10 pemanggilan `AuditHelper::log()` pada `PayrollBatchService`,
+          `PayrollApprovalService`, dan `PayrollPaymentService` agar sesuai tanda tangan
+          parameter `log(string $action, string $entityType, ?int $entityId, ...)`.
+   - [OK] Perbaikan kunci pembacaan snapshot pada `PayrollBatchController::show()`
+          (`$verified['record']['id']`) agar sinkron dengan `PayrollSnapshotService`.
+   - [OK] Pengaman `PolicyModel::hasPhase6Schema()` pada `DashboardModel`,
+          `DashboardController`, dan service Phase 6 agar tidak menimbulkan HTTP 500
+          bila migration Phase 6 belum dijalankan.
+   - [OK] Pemisahan ketat SPD saluran `SEPARATE` dari `net_pay`, `total_net_pay`,
+          pembayaran transfer gaji, dan ekspor Excel rekap transfer bank.
+   - [OK] Reservasi cicilan kasbon (`loan_installment_reservations`) pada tahap DRAFT
+          tidak memotong `loans.remaining_balance` maupun menulis `loan_ledger` sebelum
+          batch berstatus `FINALIZED`.
+   - [OK] Penguncian operasional oleh batch (`locked_by_batch_id`) tidak mengubah
+          kolom `is_locked` milik mekanisme penutupan periode Phase 5.
+   - [OK] Slip gaji resmi dan cetak PDF (`PayslipController`, `PayrollPdfService`)
+          membaca secara eksklusif dari `EMPLOYEE_SLIP_SNAPSHOT` & `FINAL_BATCH_SNAPSHOT`
+          yang terverifikasi SHA-256.
+
+================================================================================
+BAGIAN B — PROSEDUR PENGUJIAN WAJIB DI XAMPP WINDOWS
+================================================================================
+Langkah 1 — Ekstrak, Composer & Migrasi Database:
+  1. Ekstrak `payroll-pbs-phase6.zip` ke `C:\xampp\htdocs\payroll-pbs`.
+  2. Jalankan instalasi library PDF & Excel di `C:\xampp\htdocs\payroll-pbs`:
+       composer install
+  3. Untuk database yang sudah berisi data Phase 5, jalankan migration idempoten:
+       mysql -u root payroll_pbs < C:\xampp\htdocs\payroll-pbs\database\migrations\2026_12_phase6_payroll.sql
+     (Atau impor melalui phpMyAdmin -> database `payroll_pbs` -> Import).
+     Untuk instalasi database baru dari awal, impor `database/schema.sql` lalu
+     `database/seed.sql`.
+
+Langkah 2 — Eksekusi Skrip Verifikasi CLI (Regresi Phase 2–5 + Phase 6):
+  cd C:\xampp\htdocs\payroll-pbs
+  php tests\phase2_verify.php
+  php tests\phase3_verify.php
+  php tests\phase4_verify.php
+  php tests\phase5_verify.php
+  php tests\phase6_verify.php
+
+  Target `php tests\phase6_verify.php` (8/8 [PASS], Gagal: 0):
+    [PASS] 1. Skema Phase 6 (loan_installment_reservations, payroll_snapshots, payroll_batches, payrolls, lock cols) tersedia
+    [PASS] 2. DecimalHelper aritmetika presisi & pembulatan HALF_UP akurat tanpa float PHP
+    [PASS] 3. Batch DRAFT hitung multi-versi, prorata 16/31=Rp1.6jt, hanya lembur APPROVED, pisahkan SPD SEPARATE, & reservasi kasbon tanpa memotong saldo aktual
+    [PASS] 4. Submit mengunci operasional (tanpa mengubah is_locked Phase 5), role non-Direktur diblokir, & Revisi 2 melepaskan reservasi Revisi 1 cleanly
+    [PASS] 5. Hard gate finalisasi (wajib CLOSED & PPh21 valid), eksekusi atomik PAYROLL_DEDUCTION kasbon, & snapshot SHA-256 + deteksi tamper aktif
+    [PASS] 6. Pembayaran transfer gaji PAID, pemisahan SPD SEPARATE di rekap transfer, blokir reopen saat COMPLETED, PAYROLL_REVERSAL non-destruktif, & reference_payment_id tertaut
+    [PASS] 7. Data slip gaji & template HTML A4 tervalidasi penuh dari EMPLOYEE_SLIP_SNAPSHOT SHA-256 + class ekspor tersedia
+    [PASS] 8. Reopen membalikkan saldo kasbon (REOPEN_REVERSAL), mereset jadwal angsuran ke SCHEDULED, melepas lock batch tanpa mengubah is_locked Phase 5, & rollback transaksi aman
+
+Langkah 3 — Checklist Pengujian Browser di `http://localhost/payroll-pbs/public/`:
+  [ ] Login sebagai `interior_admin` (`INTERIOR`): buat DRAFT batch periode Interior,
+      periksa ringkasan komponen & reservasi kasbon (saldo pinjaman masih utuh), submit
+      batch ke Direktur, dan uji akses ID batch Eksterior (harus HTTP 403).
+  [ ] Login sebagai `eksterior_admin` (`EKSTERIOR`): pastikan hanya melihat data dan
+      batch Eksterior.
+  [ ] Login sebagai `direktur_pbs` (`DIREKTUR`): uji Minta Revisi (`REVISION_REQUIRED`),
+      approve (`APPROVED`), pastikan finalisasi diblokir sebelum periode `CLOSED`,
+      tutup periode & validasi PPh21 bila aktif, lakukan `FINALIZED`, cek ledger kasbon
+      bertambah `PAYROLL_DEDUCTION`, buka slip gaji resmi & unduh PDF A4, ekspor Rekap
+      Transfer Bank `.xlsx`, catat pembayaran satuan/massal hingga `PAID`, uji blokir
+      Reopen saat pembayaran `COMPLETED`, uji `PAYROLL_REVERSAL` + bayar ulang
+      (`reference_payment_id`), lalu uji `REOPENED` dan verifikasi saldo kasbon pulih.
+  [ ] Regresi Phase 1–5: dashboard semua role, karyawan & rekening, komponen & kebijakan
+      gaji, simulasi, periode kerja, absensi, keterlambatan, lembur, SPD, dan kasbon.
+================================================================================

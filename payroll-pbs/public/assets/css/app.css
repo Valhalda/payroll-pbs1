@@ -1,0 +1,123 @@
+:root {
+  --pbs-navy: #0f2942;
+  --pbs-navy-dark: #091b2e;
+  --pbs-accent: #1d6fa5;
+  --pbs-surface: #f4f6f9;
+  --pbs-border: #e2e8f0;
+  --pbs-sidebar-width: 268px;
+}
+
+body {
+  background-color: var(--pbs-surface);
+  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  color: #1e293b;
+}
+
+.pbs-auth-wrapper {
+  min-height: 100vh;
+  background: linear-gradient(135deg, var(--pbs-navy-dark) 0%, var(--pbs-navy) 55%, #164e78 100%);
+}
+
+.pbs-auth-card {
+  max-width: 440px;
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0.75rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+.pbs-layout {
+  display: flex;
+  min-height: 100vh;
+}
+
+.pbs-sidebar {
+  width: var(--pbs-sidebar-width);
+  background-color: var(--pbs-navy-dark);
+  color: #cbd5e1;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pbs-sidebar .pbs-brand {
+  padding: 1.25rem 1.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.pbs-sidebar .nav-link {
+  color: #cbd5e1;
+  padding: 0.625rem 1.25rem;
+  border-radius: 0.375rem;
+  margin: 0.125rem 0.75rem;
+  font-size: 0.92rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.pbs-sidebar .nav-link:hover,
+.pbs-sidebar .nav-link.active {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.pbs-sidebar .nav-link.disabled-phase {
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.pbs-sidebar-section {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #64748b;
+  padding: 1rem 1.25rem 0.35rem;
+  font-weight: 700;
+}
+
+.pbs-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pbs-topbar {
+  background-color: #ffffff;
+  border-bottom: 1px solid var(--pbs-border);
+  padding: 0.85rem 1.5rem;
+}
+
+.pbs-content {
+  padding: 1.5rem;
+  flex: 1;
+}
+
+.pbs-kpi-card {
+  border: 1px solid var(--pbs-border);
+  border-radius: 0.625rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.pbs-card {
+  border: 1px solid var(--pbs-border);
+  border-radius: 0.625rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+@media (max-width: 991.98px) {
+  .pbs-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: -280px;
+    z-index: 1045;
+    transition: left 0.25s ease;
+  }
+  .pbs-sidebar.show {
+    left: 0;
+  }
+}
