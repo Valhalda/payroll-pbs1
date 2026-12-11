@@ -14,6 +14,19 @@ final class PolicyModel
     private static ?bool $phase4SchemaCache = null;
     private static ?bool $phase5SchemaCache = null;
     private static ?bool $phase6SchemaCache = null;
+    private static ?bool $phase7SchemaCache = null;
+
+    /** @var array<string, string> Index Phase 7 untuk performa laporan (index_name => table_name) */
+    public const PHASE7_REPORTING_INDEXES = [
+        'idx_periods_ym_div' => 'payroll_periods',
+        'idx_batches_div_status_pay' => 'payroll_batches',
+        'idx_payrolls_emp_curr_period' => 'payrolls',
+        'idx_payrolls_batch_curr_pay' => 'payrolls',
+        'idx_payroll_items_code_cat' => 'payroll_items',
+        'idx_payment_type_stat_date' => 'payment_transactions',
+        'idx_payment_div_date_stat' => 'payment_transactions',
+        'idx_loan_ledger_type_created' => 'loan_ledger',
+    ];
 
     public function __construct()
     {
@@ -132,6 +145,89 @@ final class PolicyModel
         }
 
         return self::$phase6SchemaCache;
+    }
+
+    /**
+     * Mengecek apakah 8 indeks komposit optimasi laporan Phase 7 sudah terpasang.
+     * Bersifat NON-BLOCKING: laporan dan dashboard tetap berjalan normal meski indeks belum dimigrasi.
+     */
+    public static function hasPhase7Schema(): bool
+    {
+        if (self::$phase7SchemaCache !== null) {
+            return self::$phase7SchemaCache;
+        }
+
+        $status = self::getPhase7IndexStatus();
+        self::$phase7SchemaCache = (bool)$status['ready'];
+        return self::$phase7SchemaCache;
+    }
+
+    /**
+     * Mengembalikan detail status 8 indeks komposit Phase 7 untuk diagnostik / banner non-blocking.
+     *
+     * @return array{ready: bool, found_count: int, expected_count: int, missing: array<int, string>, present: array<int, string>}
+     */
+    public static function getPhase7IndexStatus(): array
+    {
+        $expectedCount = count(self::PHASE7_REPORTING_INDEXES);
+        try {
+            $db = Database::getConnection();
+            $stmt = $db->query(
+                "SELECT DISTINCT TABLE_NAME, INDEX_NAME
+                 FROM information_schema.STATISTICS
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND (
+                     (TABLE_NAME = 'payroll_periods' AND INDEX_NAME = 'idx_periods_ym_div')
+                     OR (TABLE_NAME = 'payroll_batches' AND INDEX_NAME = 'idx_batches_div_status_pay')
+                     OR (TABLE_NAME = 'payrolls' AND INDEX_NAME IN ('idx_payrolls_emp_curr_period', 'idx_payrolls_batch_curr_pay'))
+                     OR (TABLE_NAME = 'payroll_items' AND INDEX_NAME = 'idx_payroll_items_code_cat')
+                     OR (TABLE_NAME = 'payment_transactions' AND INDEX_NAME IN ('idx_payment_type_stat_date', 'idx_payment_div_date_stat'))
+                     OR (TABLE_NAME = 'loan_ledger' AND INDEX_NAME = 'idx_loan_ledger_type_created')
+                   )"
+            );
+            $foundMap = [];
+            foreach ($stmt->fetchAll() as $row) {
+                $foundMap[(string)$row['INDEX_NAME']] = (string)$row['TABLE_NAME'];
+            }
+
+            $present = [];
+            $missing = [];
+            foreach (self::PHASE7_REPORTING_INDEXES as $indexName => $tableName) {
+                if (isset($foundMap[$indexName]) && $foundMap[$indexName] === $tableName) {
+                    $present[] = $tableName . '.' . $indexName;
+                } else {
+                    $missing[] = $tableName . '.' . $indexName;
+                }
+            }
+
+            return [
+                'ready' => count($missing) === 0,
+                'found_count' => count($present),
+                'expected_count' => $expectedCount,
+                'missing' => $missing,
+                'present' => $present,
+            ];
+        } catch (Throwable) {
+            return [
+                'ready' => false,
+                'found_count' => 0,
+                'expected_count' => $expectedCount,
+                'missing' => array_map(
+                    static fn(string $idx, string $tbl): string => $tbl . '.' . $idx,
+                    array_keys(self::PHASE7_REPORTING_INDEXES),
+                    array_values(self::PHASE7_REPORTING_INDEXES)
+                ),
+                'present' => [],
+            ];
+        }
+    }
+
+    public static function resetSchemaCaches(): void
+    {
+        self::$phase4SchemaCache = null;
+        self::$phase5SchemaCache = null;
+        self::$phase6SchemaCache = null;
+        self::$phase7SchemaCache = null;
     }
 
     public static function decodeJsonList(?string $json, array $default = []): array
